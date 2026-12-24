@@ -2546,16 +2546,22 @@ this.button.ariaLabel=a;this.nameSpan.textContent=a;this.backSpan.textContent=a;
       $('page').classList.add('loading');
       $('note').textContent = 'Po hapet faqja…';
       $('page').src = href;
+      // A page whose media stalls may never fire load, notably in Safari.
+      clearTimeout(revealTimer);
+      revealTimer = setTimeout(revealPage, 6000);
     } else {
       $('page').removeAttribute('src');
     }
   }
 
-  $('page').addEventListener('load', () => {
+  let revealTimer;
+  function revealPage() {
+    clearTimeout(revealTimer);
     if ($('page').hidden) return;
     $('page').classList.remove('loading');
     $('note').hidden = true;
-  });
+  }
+  $('page').addEventListener('load', revealPage);
 
   // One request, so pages open at once instead of after the player's retries.
   async function probe(href) {
