@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="sq">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self' https://api.github.com; base-uri 'none'; form-action 'none'">
+<title>Paneli i videos</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #101214; color: #eceef0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 600px; margin: 0 auto; padding: 24px 16px 48px; }
+  h1 { font-size: 26px; line-height: 1.2; margin: 0 0 20px; }
+  label { display: block; margin: 20px 0 6px; font-weight: 600; }
+  input { width: 100%; height: 46px; padding: 0 14px; font: inherit; color: inherit; background: #1c2024; border: 1px solid #59616a; border-radius: 6px; }
+  button { min-height: 46px; padding: 0 22px; font: inherit; font-weight: 600; cursor: pointer; border-radius: 6px; border: 1px solid #59616a; background: none; color: inherit; }
+  #save { width: 100%; margin-top: 20px; color: #101214; background: #eceef0; border: 0; }
+  #save:disabled { opacity: .6; cursor: default; }
+  :focus-visible { outline: 2px solid #6db3ff; outline-offset: 2px; }
+  a { color: #8cc4ff; }
+  p { margin: 8px 0; }
+  small { display: block; margin-top: 6px; font-size: 14px; color: #a9b2bb; }
+  #status { min-height: 24px; margin: 16px 0; overflow-wrap: anywhere; }
+  #status.bad { color: #ffb4a9; } #status.good { color: #9be3b0; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Paneli i videos</h1>
+  <form id="form" novalidate>
+    <label for="url">Linku i videos</label>
+    <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…">
+    <div id="tokenBox">
+      <label for="token">Çelësi i GitHub</label>
+      <input id="token" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="github_pat_…">
+      <small>Ruhet vetëm në këtë shfletues. Mos e përdor panelin në pajisje të huaja.</small>
+    </div>
+    <button id="save" type="submit">Ruaj dhe luaj kudo</button>
+  </form>
+  <p id="status" role="status"></p>
+  <p><a href="./" target="_blank" rel="noopener">Hap playerin</a></p>
+  <button id="forget" type="button" hidden>Harro çelësin në këtë pajisje</button>
+</main>
+<script>
+(() => {
+  const API = 'https://api.github.com/repos/LlIniX1/video-player/contents/video.json';
+  const KEY = 'video-player-github-token';
+  const $ = (id) => document.getElementById(id);
+  const status = (text, kind = '') => { $('status').textContent = text; $('status').className = kind; };
+  const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+  let token = '';
+  let run = 0;
+
+  function remember(value) {
+    token = value;
+    try {
+      if (value) localStorage.setItem(KEY, value);
+      else localStorage.removeItem(KEY);
+    } catch (e) {
+      status('Shfletuesi nuk lejon ruajtjen e çelësit. Do të duhet ta vendosësh çdo herë.', 'bad');
+    }
+    $('tokenBox').hidden = !!value;
+    $('forget').hidden = !value;
+  }
+
+  async function live() {
+    const res = await fetch(`video.json?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()).url;
+  }
+
+  async function github(key, options = {}) {
+    const res = await fetch(options.method ? API : `${API}?ref=main&t=${Date.now()}`, {
+      ...options,
+      cache: 'no-store',
+      headers: { Accept: 'application/vnd.github+json', Authorization: `Bearer ${key}` },
+    });
+    if (!res.ok) throw Object.assign(new Error('github'), { status: res.status });
+    return res.json();
+  }
+
+  async function store(key, url) {
+    const body = JSON.stringify({ url }, null, 2) + '\n';
+    const content = btoa(String.fromCharCode(...new TextEncoder().encode(body)));
+    const { sha } = await github(key);
+    await github(key, { method: 'PUT', body: JSON.stringify({ message: 'Update video link', branch: 'main', content, sha }) });
+  }
+
+  function explain(error) {
+    if (error.status === 401) return 'Çelësi i GitHub është i gabuar ose ka skaduar. Vendos një të ri.';
+    if (error.status === 403 || error.status === 404) return 'Çelësi nuk ka leje. Duhet qasje te repo video-player me "Contents: Read and write".';
+    if (error.status === 409) return 'Linku u ndryshua njëkohësisht nga diku tjetër. Provo përsëri.';
+    if (error.status) return `GitHub nuk e ruajti linkun (HTTP ${error.status}). Provo përsëri.`;
+    return 'Nuk u lidh me GitHub. Kontrollo internetin dhe provo përsëri.';
+  }
+
+  $('form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    let url;
+    try {
+      url = new URL($('url').value.trim());
+    } catch (e) {
+      url = null;
+    }
+    if (!url || url.protocol !== 'https:') {
+      status('Vendos një link të plotë që fillon me https://', 'bad');
+      $('url').focus();
+      return;
+    }
+    const key = token || $('token').value.trim();
+    if (!key) {
+      status('Vendos çelësin e GitHub.', 'bad');
+      $('token').focus();
+      return;
+    }
+    const mine = ++run;
+    $('save').disabled = true;
+    status('Po ruhet…');
+    try {
+      await store(key, url.href);
+    } catch (error) {
+      if (error.status === 401 || error.status === 403 || error.status === 404) remember('');
+      status(explain(error), 'bad');
+      return;
+    } finally {
+      $('save').disabled = false;
+    }
+    $('token').value = '';
+    status('U ruajt. Po përhapet te playeri, zakonisht 1-2 minuta…');
+    remember(key);
+    for (let i = 0; i < 36 && mine === run; i++) {
+      // A failed check is not a failed save: the next round asks again.
+      const now = await live().catch(() => null);
+      if (mine !== run) return;
+      if (now === url.href) {
+        status('Gati. Linku i ri luhet kudo që hapet playeri.', 'good');
+        return;
+      }
+      await wait(5000);
+    }
+    if (mine === run) status('Linku u ruajt, por ende nuk është përhapur. Hape playerin pas pak minutash.');
+  });
+
+  $('forget').addEventListener('click', () => {
+    remember('');
+    status('Çelësi u fshi nga kjo pajisje.');
+  });
+
+  let stored = '';
+  try {
+    stored = localStorage.getItem(KEY) || '';
+  } catch (e) {
+    status('Shfletuesi nuk lejon ruajtjen e çelësit. Do të duhet ta vendosësh çdo herë.', 'bad');
+  }
+  if (stored) remember(stored);
+  live().then((url) => { if (url && !$('url').value) $('url').value = url; })
+    .catch(() => status('Linku aktual nuk u lexua, por mund të vendosësh një të ri.', 'bad'));
+})();
+</script>
+</body>
+</html>

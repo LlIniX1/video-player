@@ -40,51 +40,30 @@
 <style>
   :root { color-scheme: dark; }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; min-height: 100dvh; display: flex; flex-direction: column;
-    background: #101214; color: #eceef0;
-    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  }
-  form { display: flex; gap: 8px; padding: 12px; width: 100%; max-width: 1280px; margin: 0 auto; }
-  #url {
-    flex: 1; min-width: 0; height: 44px; padding: 0 14px; font: inherit; color: inherit;
-    background: #1c2024; border: 1px solid #59616a; border-radius: 6px;
-  }
-  #url::placeholder { color: #9aa3ad; }
-  form button {
-    height: 44px; padding: 0 22px; font: inherit; font-weight: 600; cursor: pointer;
-    color: #101214; background: #eceef0; border: 0; border-radius: 6px;
-  }
-  form button:hover { background: #fff; }
-  #url:focus-visible, form button:focus-visible { outline: 2px solid #6db3ff; outline-offset: 2px; }
-  main { width: 100%; max-width: 1280px; margin: 0 auto; padding: 0 12px 12px; }
-  #container {
-    width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 80px);
-    background: #000; border-radius: 6px; overflow: hidden;
-  }
-  #page { display: block; width: 100%; aspect-ratio: 16 / 9; max-height: calc(100dvh - 80px); border: 0; border-radius: 6px; background: #000; }
+  html, body { margin: 0; height: 100%; background: #000; color: #eceef0; overflow: hidden;
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #container, #page { display: block; width: 100%; height: 100vh; height: 100dvh; border: 0; background: #000; }
   #container[hidden], #page[hidden] { display: none; }
   #page.loading { visibility: hidden; }
-  #note { margin: 12px 2px 0; color: #9aa3ad; }
-  #note[hidden] { display: none; }
-  #container:fullscreen { max-height: none; border-radius: 0; }
   #video { display: block; width: 100%; height: 100%; }
-  #message { margin: 12px 2px 0; color: #ffb4a9; overflow-wrap: anywhere; }
-  #message:empty { display: none; }
+  #start { position: fixed; inset: 0; margin: auto; width: 88px; height: 88px; padding: 0; border: 0; border-radius: 50%;
+    background: #eceef0; color: #101214; cursor: pointer; }
+  #start svg { display: block; width: 44px; margin: auto; }
+  #start[hidden] { display: none; }
+  #start:focus-visible { outline: 3px solid #6db3ff; outline-offset: 3px; }
+  .notice { position: fixed; inset: 0; margin: auto; height: fit-content; width: fit-content; max-width: min(90%, 480px);
+    padding: 14px 18px; text-align: center; background: #1c2024; border-radius: 6px; overflow-wrap: anywhere; }
+  .notice:empty, .notice[hidden] { display: none; }
 </style>
 </head>
 <body>
-<form id="form" novalidate>
-  <input id="url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false"
-         placeholder="Vendos linkun e videos (.mpd, .m3u8, .mp4)" aria-label="Linku i videos" autofocus>
-  <button type="submit">Luaj</button>
-</form>
 <main>
   <div id="container"><video id="video" playsinline></video></div>
   <iframe id="page" hidden title="Playeri i faqes" allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
           sandbox="allow-scripts allow-same-origin allow-presentation allow-forms allow-popups"></iframe>
-  <p id="note" hidden>Ky link është faqe, jo video direkte, prandaj po shfaqet playeri i vetë faqes. Nëse mbetet bosh, faqja nuk lejon të hapet këtu.</p>
-  <p id="message" role="alert"></p>
+  <button id="start" type="button" aria-label="Luaj videon" hidden><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+  <p id="note" class="notice" role="status" hidden></p>
+  <p id="message" class="notice" role="alert"></p>
 </main>
 <script>/*
  @license
@@ -2555,7 +2534,7 @@ this.button.ariaLabel=a;this.nameSpan.textContent=a;this.backSpan.textContent=a;
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const video = $('video'), input = $('url'), message = $('message');
+  const video = $('video'), message = $('message');
   const show = (text) => { message.textContent = text; };
   let player, attempt = 0;
 
@@ -2575,7 +2554,7 @@ this.button.ariaLabel=a;this.nameSpan.textContent=a;this.backSpan.textContent=a;
   $('page').addEventListener('load', () => {
     if ($('page').hidden) return;
     $('page').classList.remove('loading');
-    $('note').textContent = 'Ky link është faqe, jo video direkte. Shtyp butonin e luajtjes brenda saj. Nëse mbetet bosh, faqja nuk lejon të hapet këtu.';
+    $('note').hidden = true;
   });
 
   // One request, so pages open at once instead of after the player's retries.
@@ -2617,8 +2596,7 @@ this.button.ariaLabel=a;this.nameSpan.textContent=a;this.backSpan.textContent=a;
       url = new URL(raw.trim());
       if (!/^https?:$/.test(url.protocol)) throw new TypeError('protocol');
     } catch (e) {
-      show('Vendos një link të plotë që fillon me http:// ose https://');
-      input.focus();
+      show('Linku i ruajtur nuk është i vlefshëm. Ndryshoje te paneli.');
       return;
     }
     show('');
@@ -2658,10 +2636,15 @@ this.button.ariaLabel=a;this.nameSpan.textContent=a;this.backSpan.textContent=a;
     try {
       await video.play();
     } catch (e) {
-      // Autoplay may be blocked; the big play button remains available.
-      if (e.name !== 'NotAllowedError' && e.name !== 'AbortError') show(explain(e));
+      if (e.name === 'NotAllowedError') $('start').hidden = false;
+      else if (e.name !== 'AbortError') show(explain(e));
     }
   }
+
+  $('start').addEventListener('click', () => {
+    video.play().catch((e) => { if (e.name !== 'AbortError') show(explain(e)); });
+  });
+  video.addEventListener('play', () => { $('start').hidden = true; });
 
   async function init() {
     shaka.polyfill.installAll();
@@ -2676,7 +2659,20 @@ this.button.ariaLabel=a;this.nameSpan.textContent=a;this.backSpan.textContent=a;
     player.addEventListener('error', (e) => {
       if (e.detail.severity === shaka.util.Error.Severity.CRITICAL) show(explain(e.detail));
     });
-    $('form').addEventListener('submit', (e) => { e.preventDefault(); play(input.value); });
+    let saved;
+    try {
+      const res = await fetch(`video.json?t=${Date.now()}`, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      saved = await res.json();
+    } catch (e) {
+      show('Linku i videos nuk u lexua. Kontrollo internetin dhe rifresko faqen.');
+      return;
+    }
+    if (!saved.url) {
+      show('Ende nuk është vendosur asnjë video.');
+      return;
+    }
+    await play(saved.url);
   }
   init().catch((e) => show(explain(e)));
 })();
